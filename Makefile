@@ -1,7 +1,12 @@
 .DEFAULT_GOAL := debug
 
 BIN = zlstatus
+
+E_MODE := X11 Wayland
 MODE ?= Wayland
+ifeq ($(filter $(MODE),$(E_MODE)),)
+$(error Invalid mode: $(MODE). Available modes: $(E_MODE))
+endif
 
 debug:
 	zig build -Dmode=$(MODE) --summary all
