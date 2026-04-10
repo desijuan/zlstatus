@@ -43,6 +43,11 @@ const Out: type = switch (out_mode) {
     },
 };
 
+fn writeStatus() void {
+    setStatus();
+    Out.write();
+}
+
 const FMT_BATVOL = " B:%d V:%d%s ";
 const FMT_DATE = "%a %d %b %H:%M ";
 
@@ -121,13 +126,13 @@ fn readMasterVolume(elem: ?*c.snd_mixer_elem_t, _: c_uint) callconv(.c) c_int {
     return 0;
 }
 
-var timerfd: c_int = -1;
-
 var fTime: c.timespec = undefined;
 fn readTime() void {
     if (c.clock_gettime(c.CLOCK_REALTIME, &fTime) != 0)
         @panic("clock_gettime");
 }
+
+var timerfd: c_int = -1;
 
 const BAT = "/sys/class/power_supply/BAT1/";
 const MAX_EVENTS = 8;
@@ -163,7 +168,7 @@ pub fn main() u8 {
 
     var event = c.epoll_event{
         .events = @as(u32, c.EPOLLIN) | c.EPOLLET,
-        .data = .{ .u64 = @intFromEnum(EventType.TimeOut1m) },
+        .data = .{ .u64 = @intFromEnum(Event.TimeOut1m) },
     };
     if (c.epoll_ctl(epollfd, c.EPOLL_CTL_ADD, timerfd, &event) < 0)
         @panic("epoll_ctl");
@@ -204,41 +209,44 @@ pub fn main() u8 {
         @panic("snd_mixer_poll_descriptors");
     event = c.epoll_event{
         .events = @as(u32, c.EPOLLIN) | c.EPOLLET,
-        .data = .{ .u64 = @intFromEnum(EventType.VolChange) },
+        .data = .{ .u64 = @intFromEnum(Event.VolChange) },
     };
     if (c.epoll_ctl(epollfd, c.EPOLL_CTL_ADD, alsafd.fd, &event) < 0)
         @panic("epoll_ctl");
 
-    setStatus();
-    Out.write();
+    writeStatus();
 
-    // Main epoll loop
     var events: [MAX_EVENTS]c.epoll_event = undefined;
-    while (true)
+    while (true) {
         for (0..@intCast(c.epoll_wait(epollfd, &events, MAX_EVENTS, -1))) |i| {
             const ev: c.epoll_event = events[i];
-            @as(EventType, @enumFromInt(ev.data.u64)).handleEvent();
-            setStatus();
-            Out.write();
-        };
+            @as(Event, @enumFromInt(ev.data.u64)).handleEvent();
+        }
+        writeStatus();
+    }
 
     return 0;
 }
 
-const EventType = enum(u8) {
+const Event = enum(u8) {
     TimeOut1m,
     VolChange,
 
-    fn handleEvent(self: EventType) void {
-        switch (self) {
-            .TimeOut1m => {
-                readTime();
-                var buf: [8]u8 = undefined;
-                _ = c.read(timerfd, &buf, 8);
-                readBatCapacity();
-            },
+    fn handleTimeout1m() void {
+        readTime();
+        var buf: [8]u8 = undefined;
+        _ = c.read(timerfd, &buf, 8);
+        readBatCapacity();
+    }
 
-            .VolChange => _ = c.snd_mixer_handle_events(mixer),
+    fn handleVolChange() void {
+        _ = c.snd_mixer_handle_events(mixer);
+    }
+
+    fn handleEvent(self: Event) void {
+        switch (self) {
+            .TimeOut1m => handleTimeout1m(),
+            .VolChange => handleVolChange(),
         }
     }
 };
