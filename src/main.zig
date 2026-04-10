@@ -19,25 +19,25 @@ const Out: type = switch (out_mode) {
 
         var display: ?*x.Display = null;
 
-        inline fn init() void {
+        fn init() void {
             display = x.XOpenDisplay(null);
             if (display == null) @panic("XOpenDisplay");
         }
 
-        inline fn deinit() void {
+        fn deinit() void {
             _ = x.XStoreName(display, x.DefaultRootWindow(display), null);
             _ = x.XCloseDisplay(display);
             display = null;
         }
 
-        inline fn write() void {
+        fn write() void {
             if (x.XStoreName(display, x.DefaultRootWindow(display), fStatus.ptr) < 0) @panic("XStoreName");
             _ = x.XFlush(display);
         }
     },
 
     .Wayland => struct {
-        inline fn write() void {
+        fn write() void {
             _ = c.write(1, fStatus.ptr, fStatus.len);
         }
     },
@@ -107,22 +107,16 @@ fn readBatCapacity() void {
 var mixer: ?*c.snd_mixer_t = null;
 var vol_min: f32 = 0;
 var vol_max: f32 = 0;
-var is_on: c_int = 1;
 var fVolume: u8 = 0;
 var fIsOn: bool = true;
-fn boolFromInt(value: c_int) bool {
-    return switch (value) {
-        0 => false,
-        else => true,
-    };
-}
 fn readMasterVolume(elem: ?*c.snd_mixer_elem_t, _: c_uint) callconv(.c) c_int {
+    var is_on: c_int = 1;
     var vol_int: c_long = undefined;
     _ = c.snd_mixer_selem_get_playback_volume(elem, c.SND_MIXER_SCHN_FRONT_LEFT, &vol_int);
     const vol: f32 = @floatFromInt(vol_int);
     fVolume = @intFromFloat(@round(100 * (vol - vol_min) / (vol_max - vol_min)));
     _ = c.snd_mixer_selem_get_playback_switch(elem, c.SND_MIXER_SCHN_FRONT_LEFT, &is_on);
-    fIsOn = boolFromInt(is_on);
+    fIsOn = is_on != 0;
     return 0;
 }
 
@@ -216,6 +210,7 @@ pub fn main() u8 {
 
     writeStatus();
 
+    // Main epoll loop
     var events: [MAX_EVENTS]c.epoll_event = undefined;
     while (true) {
         for (0..@intCast(c.epoll_wait(epollfd, &events, MAX_EVENTS, -1))) |i| {
@@ -234,8 +229,9 @@ const Event = enum(u8) {
 
     fn handleTimeout1m() void {
         readTime();
-        var buf: [8]u8 = undefined;
-        _ = c.read(timerfd, &buf, 8);
+        // Consume amount of expirations from fd
+        var exp_count: u64 = undefined;
+        _ = c.read(timerfd, &exp_count, @sizeOf(u64));
         readBatCapacity();
     }
 

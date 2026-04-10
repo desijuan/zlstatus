@@ -1,8 +1,8 @@
 .{
     .name = .zlstatus,
-    .version = "0.0.1",
+    .version = "1.0.0",
     .fingerprint = 0xde66b01f565e9734, // Changing this has security and trust implications.
-    .minimum_zig_version = "0.14.0",
+    .minimum_zig_version = "0.15.2",
     .dependencies = .{},
     .paths = .{
         "build.zig",
